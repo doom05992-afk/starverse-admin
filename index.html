@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Starverse Admin</title>
+<style>
+:root{--bg:#0B0D12;--sf:#151A24;--ln:#262D3D;--tx:#F2F4F8;--mu:#A3ACBA;--ac:#FF7A1A;--ink:#1B0E03}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:12px 16px;background:#11141B;border-bottom:1px solid var(--ln);position:sticky;top:0;z-index:5}
+nav{display:flex;flex-wrap:wrap;gap:4px}
+nav a{color:var(--mu);text-decoration:none;padding:10px 12px;border-radius:10px;font-weight:600}
+nav a.on{background:var(--ac);color:var(--ink)}
+main{max-width:980px;margin:0 auto;padding:16px}
+h1,h2{margin:8px 0 12px}h2{font-size:22px}h3{margin:4px 0 10px;font-size:16px}
+.card{background:var(--sf);border-radius:14px;padding:16px;margin:0 0 14px}
+.grid{display:grid;gap:12px}.wide{grid-column:1/-1}
+@media(min-width:700px){.grid{grid-template-columns:1fr 1fr}}
+label{display:flex;flex-direction:column;gap:6px;color:var(--mu);font-weight:600;font-size:13px}
+input,select,textarea{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--ln);border-radius:10px;padding:11px 12px;min-height:44px;width:100%}
+input:focus,select:focus,textarea:focus,.btn:focus-visible,nav a:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--ac)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--ac);color:var(--ink);font:inherit;font-weight:800;cursor:pointer;text-decoration:none}
+.btn.ghost{background:none;border:1px solid var(--ln);color:var(--tx)}
+.btn.danger{background:none;border:1px solid #7A2B2B;color:#FF8A8A}
+.btn.sm{min-height:36px;padding:0 14px;font-size:13px}
+.btn:disabled{opacity:.5}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:6px 0 14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:18px}
+.stat{background:var(--sf);border-radius:14px;padding:14px}.stat b{display:block;font-size:26px}.stat span{color:var(--mu);font-size:13px}
+.row{display:flex;gap:12px;align-items:center;background:var(--sf);border-radius:14px;padding:10px;margin-bottom:10px;flex-wrap:wrap}
+.th{width:48px;height:72px;border-radius:8px;background:#222836 center/cover;flex:none}
+.grow{flex:1;min-width:140px}.acts{display:flex;gap:8px;flex-wrap:wrap}
+.muted{color:var(--mu)}.bad{color:#FF8A8A}
+.badge{padding:2px 8px;border-radius:8px;font-size:12px;font-weight:700;background:#222836}
+.badge.published{background:#16452B;color:#7CE0A3}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{flex-direction:row;align-items:center;gap:8px;border:1px solid var(--ln);border-radius:18px;padding:6px 12px;color:var(--tx)}
+.frow{display:grid;gap:8px;margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--ln)}
+@media(min-width:700px){.frow{grid-template-columns:1fr 1fr 2fr 1.5fr 1.5fr auto;align-items:end}}
+.rights{flex-direction:row;align-items:flex-start;gap:10px;color:var(--tx);font-weight:400;font-size:14px}
+.prev{width:100%;max-height:140px;object-fit:cover;border-radius:8px}
+.login{max-width:380px;margin:12vh auto 0;display:grid;gap:12px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1E2A22;border:1px solid #2F6B47;padding:12px 18px;border-radius:12px;z-index:9}
+.toast.err{background:#2A1B1B;border-color:#7A2B2B}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SB_URL = 'https://oyltdsnhfwuicwkgbdmb.supabase.co';
+const SB_KEY = 'sb_publishable_asamGYRbgLQofQb8pfj1uQ_kpxi06-D';   // public key, safe in a web page
+const sb = supabase.createClient(SB_URL, SB_KEY);
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const TYPES = [['movie','Movie'],['series','Web Series'],['anime','Anime'],['short_drama','Short Drama'],['tv_show','TV Show'],['documentary','Documentary'],['special','Special'],['original','Original']];
+const typeName = k => (TYPES.find(x => x[0] === k) || [0, k])[1];
+const newFile = () => ({quality:'1080p', size_label:'', telegram_code:'m' + crypto.randomUUID().replace(/-/g,'').slice(0,12), channel_id:'', message_id:''});
+let genres = [], files = [], editing = null;
+
+function toast(m, err) {
+  const t = document.createElement('div');
+  t.className = 'toast' + (err ? ' err' : '');
+  t.textContent = m;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3500);
+}
+
+function showLogin(msg = '') {
+  $('#app').innerHTML = `<form id="login" class="card login"><h1>Starverse Admin</h1><p class="muted">Sign in with your admin account.</p>${msg ? `<p class="bad">${esc(msg)}</p>` : ''}<label>Email<input name="email" type="email" required autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button class="btn">Sign in</button></form>`;
+  $('#login').onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const r = await sb.auth.signInWithPassword({email: f.get('email'), password: f.get('password')});
+    if (r.error) return showLogin(r.error.message);
+    init();
+  };
+}
+
+async function init() {
+  const s = await sb.auth.getSession();
+  if (!s.data.session) return showLogin();
+  const adm = await sb.from('admins').select('role').maybeSingle();
+  if (!adm.data) { await sb.auth.signOut(); return showLogin('This account is not an admin.'); }
+  const g = await sb.from('genres').select('*').order('name');
+  genres = g.data || [];
+  $('#app').innerHTML = `<header><b>Starverse Admin</b><nav><a href="#dashboard">Dashboard</a><a href="#movies">Content</a><a href="#edit/new">Add title</a><a href="#" id="out">Log out</a></nav></header><main id="view"></main>`;
+  $('#out').onclick = async e => { e.preventDefault(); await sb.auth.signOut(); showLogin(); };
+  window.onhashchange = route;
+  route();
+}
+
+function route() {
+  const [p, a] = (location.hash.slice(1) || 'dashboard').split('/');
+  document.querySelectorAll('nav a').forEach(x => x.classList.toggle('on', x.getAttribute('href') === '#' + p));
+  ({dashboard: dashboard, movies: list, edit: () => edit(a)}[p] || dashboard)();
+}
+
+function row(t, full) {
+  return `<div class="row"><div class="th" style="background-image:url('${esc(t.poster_url || '')}')"></div><div class="grow"><b>${esc(t.title)}</b><div class="muted">${typeName(t.content_type)} <span class="badge ${t.status}">${t.status}</span></div></div>${full ? `<div class="acts"><a class="btn sm ghost" href="#edit/${t.id}">Edit</a><button class="btn sm ghost" data-tg="${t.id}" data-s="${t.status}">${t.status === 'published' ? 'Unpublish' : 'Publish'}</button><button class="btn sm danger" data-del="${t.id}">Delete</button></div>` : ''}</div>`;
+}
+
+async function dashboard() {
+  const v = $('#view');
+  v.innerHTML = '<p class="muted">Loading…</p>';
+  const r = await sb.from('titles').select('id,title,content_type,status,poster_url,created_at').order('created_at', {ascending: false}).limit(1000);
+  if (r.error) { v.innerHTML = `<p class="bad">${esc(r.error.message)}</p>`; return; }
+  const d = r.data, n = f => d.filter(f).length;
+  const stat = (k, x) => `<div class="stat"><b>${x}</b><span>${k}</span></div>`;
+  v.innerHTML = `<h2>Dashboard</h2><div class="stats">${stat('Total titles', d.length)}${stat('Published', n(t => t.status === 'published'))}${stat('Drafts', n(t => t.status === 'draft'))}${stat('Movies', n(t => t.content_type === 'movie'))}${stat('Series', n(t => t.content_type === 'series'))}${stat('Anime', n(t => t.content_type === 'anime'))}</div><h3>Recently added</h3>${d.length ? d.slice(0, 6).map(t => row(t, 0)).join('') : '<p class="muted">No titles yet. Use “Add title” to create your first one.</p>'}<p class="muted">Users, views and revenue will appear here once the app is connected.</p>`;
+}
+
+async function list() {
+  const v = $('#view');
+  v.innerHTML = '<p class="muted">Loading…</p>';
+  const r = await sb.from('titles').select('id,title,content_type,status,poster_url').order('created_at', {ascending: false});
+  if (r.error) { v.innerHTML = `<p class="bad">${esc(r.error.message)}</p>`; return; }
+  v.innerHTML = `<div class="bar"><h2>Content</h2><a class="btn" href="#edit/new">Add title</a></div>${r.data.length ? r.data.map(t => row(t, 1)).join('') : '<p class="muted">No titles yet. Use “Add title” to create your first one.</p>'}`;
+  v.onclick = async e => {
+    const tg = e.target.closest('[data-tg]'), dl = e.target.closest('[data-del]');
+    if (tg) {
+      const to = tg.dataset.s === 'published' ? 'draft' : 'published';
+      const u = await sb.from('titles').update({status: to}).eq('id', tg.dataset.tg);
+      if (u.error) return toast(to === 'published' ? 'Open Edit and confirm your rights before publishing.' : u.error.message, 1);
+      list();
+    }
+    if (dl && confirm('Delete this title permanently?')) {
+      const x = await sb.from('titles').delete().eq('id', dl.dataset.del);
+      if (x.error) return toast(x.error.message, 1);
+      list();
+    }
+  };
+}
+
+function renderFiles() {
+  const cols = [['quality','Quality'],['size_label','Size (e.g. 1.4 GB)'],['telegram_code','Link code'],['channel_id','Channel ID'],['message_id','Message ID']];
+  $('#files').innerHTML = files.map((f, i) => `<div class="frow" data-i="${i}">${cols.map(([k, l]) => `<label>${l}<input data-k="${k}" value="${esc(f[k])}"></label>`).join('')}<button type="button" class="btn sm danger" data-rm="${i}">Remove</button></div>`).join('');
+}
+
+async function edit(id) {
+  const v = $('#view');
+  v.onclick = null;
+  v.innerHTML = '<p class="muted">Loading…</p>';
+  let t = {content_type: 'movie', status: 'draft', advisory: []}, gsel = new Set();
+  files = [];
+  editing = id && id !== 'new' ? id : null;
+  if (editing) {
+    const r = await sb.from('titles').select('*').eq('id', editing).maybeSingle();
+    if (!r.data) { v.innerHTML = '<p class="bad">Title not found.</p>'; return; }
+    t = r.data;
+    const [g, f] = await Promise.all([
+      sb.from('title_genres').select('genre_id').eq('title_id', editing),
+      sb.from('title_files').select('*,title_file_sources(channel_id,message_id)').eq('title_id', editing).order('position')
+    ]);
+    (g.data || []).forEach(x => gsel.add(x.genre_id));
+    files = (f.data || []).map(x => {
+      const s = [].concat(x.title_file_sources || [])[0] || {};
+      return {quality: x.quality, size_label: x.size_label || '', telegram_code: x.telegram_code, channel_id: s.channel_id ?? '', message_id: s.message_id ?? ''};
+    });
+  }
+  if (!files.length) files = [newFile()];
+  const inp = (n, l, val, type = 'text', extra = '') => `<label>${l}<input name="${n}" type="${type}" value="${esc(val)}" ${extra}></label>`;
+  v.innerHTML = `<form id="f"><div class="bar"><h2>${editing ? 'Edit title' : 'Add title'}</h2></div>
+<div class="card grid">
+<label>Type<select name="content_type">${TYPES.map(([k, l]) => `<option value="${k}" ${t.content_type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+${inp('title', 'Title *', t.title || '', 'text', 'required')}
+${inp('short_description', 'Short description', t.short_description || '')}
+${inp('release_year', 'Release year', t.release_year || '', 'number')}
+${inp('release_date', 'Release date', t.release_date || '', 'date')}
+${inp('runtime_minutes', 'Runtime (minutes)', t.runtime_minutes || '', 'number')}
+${inp('language', 'Language', t.language || '')}
+${inp('country', 'Country of origin', t.country || '')}
+${inp('age_rating', 'Age rating (U, U/A, A, TV-14…)', t.age_rating || '')}
+${inp('advisory', 'Content advisory (separate with commas)', (t.advisory || []).join(', '))}
+${inp('director', 'Director', t.director || '')}
+${inp('cast_members', 'Cast', t.cast_members || '')}
+<label class="wide">Description<textarea name="description" rows="4">${esc(t.description || '')}</textarea></label>
+</div>
+<div class="card"><h3>Genres</h3><div class="chips">${genres.map(g => `<label class="chip"><input type="checkbox" name="g" value="${g.id}" ${gsel.has(g.id) ? 'checked' : ''}>${esc(g.name)}</label>`).join('')}</div></div>
+<div class="card grid"><h3 class="wide">Images</h3>${['poster', 'backdrop', 'logo'].map(k => `<label>${k[0].toUpperCase() + k.slice(1)}${t[k + '_url'] ? `<img class="prev" src="${esc(t[k + '_url'])}" alt="">` : ''}<input type="file" name="${k}" accept="image/*"></label>`).join('')}</div>
+<div class="card"><h3>Telegram download links</h3><div id="files"></div><button type="button" class="btn ghost sm" id="addf">Add quality</button></div>
+<label class="rights card"><input type="checkbox" name="rights" ${t.rights_confirmed ? 'checked' : ''}>I own this content or hold a licence to distribute it in the app and through Telegram.</label>
+<div class="bar"><button class="btn ghost" data-st="draft">Save draft</button><button class="btn" data-st="published">Publish</button></div></form>`;
+  renderFiles();
+  $('#addf').onclick = () => { files.push(newFile()); renderFiles(); };
+  $('#files').oninput = e => {
+    const r = e.target.closest('.frow');
+    if (r && e.target.dataset.k) files[+r.dataset.i][e.target.dataset.k] = e.target.value;
+  };
+  $('#files').onclick = e => {
+    const b = e.target.closest('[data-rm]');
+    if (b) { files.splice(+b.dataset.rm, 1); renderFiles(); }
+  };
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    const st = (e.submitter && e.submitter.dataset.st) || 'draft';
+    const fd = new FormData(e.target);
+    const rights = fd.get('rights') === 'on';
+    if (st === 'published' && !rights) return toast('Tick the rights box before publishing.', 1);
+    const btns = [...e.target.querySelectorAll('button')];
+    btns.forEach(b => b.disabled = true);
+    try {
+      const up = async k => {
+        const f = fd.get(k);
+        if (!f || !f.size) return t[k + '_url'] || null;
+        const p = `${k}/${Date.now()}-${f.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+        const r = await sb.storage.from('posters').upload(p, f, {upsert: true, contentType: f.type});
+        if (r.error) throw r.error;
+        return sb.storage.from('posters').getPublicUrl(p).data.publicUrl;
+      };
+      const num = k => fd.get(k) ? Number(fd.get(k)) : null;
+      const rowData = {
+        content_type: fd.get('content_type'), title: fd.get('title').trim(),
+        short_description: fd.get('short_description') || null, description: fd.get('description') || null,
+        release_year: num('release_year'), release_date: fd.get('release_date') || null, runtime_minutes: num('runtime_minutes'),
+        language: fd.get('language') || null, country: fd.get('country') || null, age_rating: fd.get('age_rating') || null,
+        advisory: fd.get('advisory').split(',').map(s => s.trim()).filter(Boolean),
+        director: fd.get('director') || null, cast_members: fd.get('cast_members') || null,
+        poster_url: await up('poster'), backdrop_url: await up('backdrop'), logo_url: await up('logo'),
+        rights_confirmed: rights, status: st
+      };
+      let tid = editing;
+      if (tid) {
+        const r = await sb.from('titles').update(rowData).eq('id', tid);
+        if (r.error) throw r.error;
+      } else {
+        const r = await sb.from('titles').insert(rowData).select('id').single();
+        if (r.error) throw r.error;
+        tid = r.data.id;
+      }
+      await sb.from('title_genres').delete().eq('title_id', tid);
+      const gs = fd.getAll('g').map(x => ({title_id: tid, genre_id: Number(x)}));
+      if (gs.length) { const r = await sb.from('title_genres').insert(gs); if (r.error) throw r.error; }
+      await sb.from('title_files').delete().eq('title_id', tid);
+      const fl = files.filter(f => f.quality.trim() && f.telegram_code.trim());
+      if (fl.length) {
+        const r = await sb.from('title_files').insert(fl.map((f, i) => ({title_id: tid, quality: f.quality.trim(), size_label: f.size_label || null, telegram_code: f.telegram_code.trim(), position: i}))).select('id,telegram_code');
+        if (r.error) throw r.error;
+        const src = r.data.map(x => {
+          const f = fl.find(y => y.telegram_code.trim() === x.telegram_code);
+          return {file_id: x.id, channel_id: f.channel_id ? Number(f.channel_id) : null, message_id: f.message_id ? Number(f.message_id) : null};
+        });
+        const s = await sb.from('title_file_sources').insert(src);
+        if (s.error) throw s.error;
+      }
+      toast(st === 'published' ? 'Published' : 'Draft saved');
+      location.hash = '#movies';
+    } catch (err) {
+      toast(err.message || 'Something went wrong', 1);
+      btns.forEach(b => b.disabled = false);
+    }
+  };
+}
+
+init();
+</script>
+</body>
+</html>
