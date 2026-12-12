@@ -38,7 +38,7 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--ac)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{flex-direction:row;align-items:center;gap:8px;border:1px solid var(--ln);border-radius:18px;padding:6px 12px;color:var(--tx)}
 .frow{display:grid;gap:8px;margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--ln)}
-@media(min-width:700px){.frow{grid-template-columns:1fr 1fr 2fr 1.5fr 1.5fr auto;align-items:end}}
+@media(min-width:700px){.frow{grid-template-columns:1fr 1fr 2fr 3fr auto;align-items:end}}
 .rights{flex-direction:row;align-items:flex-start;gap:10px;color:var(--tx);font-weight:400;font-size:14px}
 .prev{width:100%;max-height:140px;object-fit:cover;border-radius:8px}
 .login{max-width:380px;margin:12vh auto 0;display:grid;gap:12px}
@@ -57,7 +57,14 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const TYPES = [['movie','Movie'],['series','Web Series'],['anime','Anime'],['short_drama','Short Drama'],['tv_show','TV Show'],['documentary','Documentary'],['special','Special'],['original','Original']];
 const typeName = k => (TYPES.find(x => x[0] === k) || [0, k])[1];
-const newFile = () => ({quality:'1080p', size_label:'', telegram_code:'m' + crypto.randomUUID().replace(/-/g,'').slice(0,12), channel_id:'', message_id:''});
+const newFile = () => ({quality:'1080p', size_label:'', telegram_code:'m' + crypto.randomUUID().replace(/-/g,'').slice(0,12), link:''});
+// Telegram message link of a private channel: https://t.me/c/1234567890/45  ->  channel -1001234567890, message 45
+function parseLink(u) {
+  const m = String(u || '').trim().match(/t\.me\/c\/(\d+)\/(?:\d+\/)?(\d+)/);
+  return m ? {channel_id: Number('-100' + m[1]), message_id: Number(m[2])} : null;
+}
+const linkOf = s => (s && s.channel_id && s.message_id) ? `https://t.me/c/${String(s.channel_id).replace(/^-100/, '')}/${s.message_id}` : '';
+const linkNote = l => !String(l || '').trim() ? 'Paste the message link of this movie from your storage channel.' : (parseLink(l) ? 'Link is valid.' : 'This does not look like a private channel message link (https://t.me/c/…/…).');
 let genres = [], files = [], editing = null;
 
 function toast(m, err) {
@@ -135,8 +142,8 @@ async function list() {
 }
 
 function renderFiles() {
-  const cols = [['quality','Quality'],['size_label','Size (e.g. 1.4 GB)'],['telegram_code','Link code'],['channel_id','Channel ID'],['message_id','Message ID']];
-  $('#files').innerHTML = files.map((f, i) => `<div class="frow" data-i="${i}">${cols.map(([k, l]) => `<label>${l}<input data-k="${k}" value="${esc(f[k])}"></label>`).join('')}<button type="button" class="btn sm danger" data-rm="${i}">Remove</button></div>`).join('');
+  const cols = [['quality','Quality'],['size_label','Size (e.g. 1.4 GB)'],['telegram_code','Link code'],['link','Telegram message link']];
+  $('#files').innerHTML = files.map((f, i) => `<div class="frow" data-i="${i}">${cols.map(([k, l]) => `<label>${l}<input data-k="${k}" value="${esc(f[k])}"></label>`).join('')}<button type="button" class="btn sm danger" data-rm="${i}">Remove</button><div class="muted fstat" style="grid-column:1/-1;font-size:13px">${linkNote(f.link)}</div></div>`).join('');
 }
 
 async function edit(id) {
@@ -157,7 +164,7 @@ async function edit(id) {
     (g.data || []).forEach(x => gsel.add(x.genre_id));
     files = (f.data || []).map(x => {
       const s = [].concat(x.title_file_sources || [])[0] || {};
-      return {quality: x.quality, size_label: x.size_label || '', telegram_code: x.telegram_code, channel_id: s.channel_id ?? '', message_id: s.message_id ?? ''};
+      return {quality: x.quality, size_label: x.size_label || '', telegram_code: x.telegram_code, link: linkOf(s)};
     });
   }
   if (!files.length) files = [newFile()];
@@ -187,7 +194,10 @@ ${inp('cast_members', 'Cast', t.cast_members || '')}
   $('#addf').onclick = () => { files.push(newFile()); renderFiles(); };
   $('#files').oninput = e => {
     const r = e.target.closest('.frow');
-    if (r && e.target.dataset.k) files[+r.dataset.i][e.target.dataset.k] = e.target.value;
+    if (r && e.target.dataset.k) {
+      files[+r.dataset.i][e.target.dataset.k] = e.target.value;
+      if (e.target.dataset.k === 'link') r.querySelector('.fstat').textContent = linkNote(e.target.value);
+    }
   };
   $('#files').onclick = e => {
     const b = e.target.closest('[data-rm]');
@@ -199,6 +209,9 @@ ${inp('cast_members', 'Cast', t.cast_members || '')}
     const fd = new FormData(e.target);
     const rights = fd.get('rights') === 'on';
     if (st === 'published' && !rights) return toast('Tick the rights box before publishing.', 1);
+    const bad = files.find(f => String(f.link || '').trim() && !parseLink(f.link));
+    if (bad) return toast('Check the Telegram message link for ' + (bad.quality || 'a quality') + '.', 1);
+    if (st === 'published' && !files.some(f => parseLink(f.link))) return toast('Add at least one quality with a Telegram message link before publishing.', 1);
     const btns = [...e.target.querySelectorAll('button')];
     btns.forEach(b => b.disabled = true);
     try {
@@ -240,7 +253,8 @@ ${inp('cast_members', 'Cast', t.cast_members || '')}
         if (r.error) throw r.error;
         const src = r.data.map(x => {
           const f = fl.find(y => y.telegram_code.trim() === x.telegram_code);
-          return {file_id: x.id, channel_id: f.channel_id ? Number(f.channel_id) : null, message_id: f.message_id ? Number(f.message_id) : null};
+          const l = parseLink(f.link) || {};
+          return {file_id: x.id, channel_id: l.channel_id || null, message_id: l.message_id || null};
         });
         const s = await sb.from('title_file_sources').insert(src);
         if (s.error) throw s.error;
